@@ -119,14 +119,14 @@ class LlamaDecoderLayer(LlamaDecoderLayer):
         return hidden_states, residual
 
 
-@support_torch_compile(
-    dynamic_arg_dims={
-        "input_ids": 0,
-        "positions": -1,
-        "hidden_states": 0,
-        "input_embeds": 0,
-    }
-)
+# @support_torch_compile(
+#     dynamic_arg_dims={
+#         "input_ids": 0,
+#         "positions": -1,
+#         "hidden_states": 0,
+#         "input_embeds": 0,
+#     }
+# )
 class LlamaModel(nn.Module):
     def __init__(
         self,

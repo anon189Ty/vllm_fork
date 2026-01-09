@@ -51,7 +51,7 @@ class LlamaDecoderLayer(LlamaDecoderLayer):
         return get_draft_quant_config(vllm_config)
 
 
-@support_torch_compile
+# @support_torch_compile
 class LlamaModel(nn.Module):
     def __init__(
         self,

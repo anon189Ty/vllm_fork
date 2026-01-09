@@ -321,6 +321,14 @@ class Attention(nn.Module, AttentionLayerBase):
             if self.impl.supports_quant_query_input:
                 query, _ = self.query_quant(query, self._q_scale)
 
+        forward_context: ForwardContext = get_forward_context()
+        if hasattr(forward_context, "is_draft_model") and \
+                forward_context.is_draft_model and \
+                forward_context.cur_draft_num > -1:
+            attn_layer_name = f"{self.layer_name}.{forward_context.cur_draft_num}"
+        else:
+            attn_layer_name = self.layer_name
+
         if self.use_output:
             output_shape = output_shape if output_shape is not None else query.shape
             output = torch.empty(output_shape, dtype=output_dtype, device=query.device)
@@ -335,17 +343,16 @@ class Attention(nn.Module, AttentionLayerBase):
             if value is not None:
                 value = value.view(-1, self.num_kv_heads, self.head_size)
             if self.use_direct_call:
-                forward_context: ForwardContext = get_forward_context()
                 attn_metadata = forward_context.attn_metadata
                 if isinstance(attn_metadata, dict):
-                    attn_metadata = attn_metadata[self.layer_name]
+                    attn_metadata = attn_metadata[attn_layer_name]
                 self_kv_cache = self.kv_cache[forward_context.virtual_engine]
                 self.impl.forward(
                     self, query, key, value, self_kv_cache, attn_metadata, output=output
                 )
             else:
                 torch.ops.vllm.unified_attention_with_output(
-                    query, key, value, output, self.layer_name
+                    query, key, value, output, attn_layer_name
                 )
             return output.view(-1, hidden_size)
         else:
@@ -353,14 +360,14 @@ class Attention(nn.Module, AttentionLayerBase):
                 forward_context = get_forward_context()
                 attn_metadata = forward_context.attn_metadata
                 if isinstance(attn_metadata, dict):
-                    attn_metadata = attn_metadata[self.layer_name]
+                    attn_metadata = attn_metadata[attn_layer_name]
                 self_kv_cache = self.kv_cache[forward_context.virtual_engine]
                 return self.impl.forward(
                     self, query, key, value, self_kv_cache, attn_metadata
                 )
             else:
                 return torch.ops.vllm.unified_attention(
-                    query, key, value, self.layer_name
+                    query, key, value, attn_layer_name
                 )
 
     def calc_kv_scales(self, query, key, value):
@@ -815,6 +822,11 @@ def get_attention_context(
     attn_metadata = forward_context.attn_metadata
     if isinstance(attn_metadata, dict):
         attn_metadata = attn_metadata[layer_name]
+    # Remove the spec number of the layer_name when running merge eagle graph.
+    if hasattr(forward_context, "is_draft_model") and \
+            forward_context.is_draft_model and \
+            forward_context.cur_draft_num > -1:
+        layer_name = layer_name.rsplit(".", 1)[0]
     attn_layer: Attention | MLAAttention = forward_context.no_compile_layers[layer_name]
     kv_cache = attn_layer.kv_cache[forward_context.virtual_engine]
     return attn_metadata, attn_layer, kv_cache
